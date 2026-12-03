@@ -6,11 +6,17 @@
 ```yaml
 # fingerprint:
 artifacts_sha256_basic: 747aa3d31808182d8182d2c9586896e2013fd97d1bb26f9ff47c4b48ec87c2d1
-artifacts_sha256_strict: 892ffe102560af995c47a1621bca190efe2d86d55075af69dab08b541323383a
+artifacts_sha256_strict: 6c19e8800a3f19e490cf08dfa207a4564b63e63aa4fc59aaa6a78603ec9ecb49
 installed_requirements:
 - channel: https://repo.prefix.dev/ecoscope-workflows/
   name: ecoscope-platform
   version: {version: ==2.31.0}
+- channel: conda-forge
+  name: sqlalchemy
+  version: {version: ==2.0.54}
+- channel: conda-forge
+  name: geoarrow-c
+  version: {version: ==0.3.1}
 - channel: conda-forge
   name: pydeck
   version: {version: ==0.9.2}
