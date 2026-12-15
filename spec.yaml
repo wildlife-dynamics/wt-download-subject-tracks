@@ -519,7 +519,7 @@ workflow:
           argvalues: ${{ workflow.sort_subject_names.return }}
       # The native map reads the layer's rows from a GeoArrow parquet file. A group
       # with nothing to draw is skipped on both the gdf and the url side, so
-      # `groupbykey` drops it and the layer only sees complete (gdf, url) pairs.
+      # the pair keeps it as a skip and its map shows an empty view.
       - name: Keep trajectory groups with geometry
         id: traj_for_map
         task: maybe_skip_df
@@ -544,7 +544,7 @@ workflow:
           argvalues: ${{ workflow.traj_for_map.return }}
       - name: Combine trajectory gdf and data url
         id: combine_traj_gdf_and_url
-        task: groupbykey
+        task: groupbykey_passthrough_skip
         skipif:
           conditions:
             - never
