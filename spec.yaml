@@ -2,7 +2,7 @@ id: download_subjects
 
 requirements:
   - name: ecoscope-platform
-    version: ">=2.43.0, <2.44.0"
+    version: ">=2.49.0,<3.0.0"
     channel: https://repo.prefix.dev/ecoscope-workflows/
   # ecoscope-platform already declares this exact pydeck dependency. it is
   # re-stated here as a workaround for a known issue. for further detail, see:
@@ -212,6 +212,8 @@ workflow:
       - name: Filters
         id: subject_filters
         task: set_traj_filters
+        partial:
+          trajectory_segment_filter_overrides: []
 
   # combined-filter splitters — all inputs via `partial`, so they render no form fields.
   # Each returns ONE value (the compiler cannot subscript `.return[i]` in `${{ }}`).
@@ -283,6 +285,7 @@ workflow:
     partial:
       relocations: ${{ workflow.filter_obs.return }}
       trajectory_segment_filter: ${{ workflow.segment_filter.return }}
+      trajectory_segment_filter_overrides: []
 
   - name: Remove Column Prefix Extra
     id: drop_extra_prefix_traj
