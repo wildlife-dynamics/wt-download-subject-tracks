@@ -212,6 +212,7 @@ value-grouper:
     groupers:
       groupers:
         - index_name: "subject__name"
+        - index_name: "subject__subtype"
     download_params:
       track_filetypes: ["csv"]
       track_filename_prefix: "subject_tracks_by_name"

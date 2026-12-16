@@ -2,7 +2,7 @@ id: download_subjects
 
 requirements:
   - name: ecoscope-platform
-    version: ">=2.31.0, <2.32.0"
+    version: ">=2.49.0,<3.0.0"
     channel: https://repo.prefix.dev/ecoscope-workflows/
   # ecoscope-platform already declares this exact pydeck dependency. it is
   # re-stated here as a workaround for a known issue. for further detail, see:
@@ -212,6 +212,8 @@ workflow:
       - name: Filters
         id: subject_filters
         task: set_traj_filters
+        partial:
+          trajectory_segment_filter_overrides: []
 
   # combined-filter splitters — all inputs via `partial`, so they render no form fields.
   # Each returns ONE value (the compiler cannot subscript `.return[i]` in `${{ }}`).
@@ -252,11 +254,25 @@ workflow:
       prefix: "extra__"
       duplicate_strategy: "suffix"
 
+  # The "Subject Subtype" grouper's const is subject__subtype, which saved workflows store,
+  # so rename the column to match it rather than changing the const.
+  - name: Rename Subject Subtype Column
+    id: rename_subject_subtype
+    task: map_columns
+    partial:
+      df: ${{ workflow.drop_extra_prefix.return }}
+      drop_columns: []
+      retain_columns: []
+      rename_columns:
+        subject__subject_subtype: "subject__subtype"
+      raise_if_not_found: false
+      duplicate_strategy: "suffix"
+
   - name: Filter Observation Relocations
     id: filter_obs
     task: apply_reloc_coord_filter
     partial:
-      df: ${{ workflow.drop_extra_prefix.return }}
+      df: ${{ workflow.rename_subject_subtype.return }}
       bounding_box: ${{ workflow.bounding_box.return }}
       filter_point_coords: ${{ workflow.filter_point_coords.return }}
       roi_gdf: null
@@ -269,6 +285,7 @@ workflow:
     partial:
       relocations: ${{ workflow.filter_obs.return }}
       trajectory_segment_filter: ${{ workflow.segment_filter.return }}
+      trajectory_segment_filter_overrides: []
 
   - name: Remove Column Prefix Extra
     id: drop_extra_prefix_traj
@@ -283,7 +300,8 @@ workflow:
     task: map_columns
     partial:
       df: ${{ workflow.drop_extra_prefix_traj.return }}
-      rename_columns: {}
+      rename_columns:
+        subject__subject_subtype: "subject__subtype"
       drop_columns: ["id"] # drop 'id' to avoid conflict with `id` in the index
       retain_columns: []
       raise_if_not_found: false
@@ -517,9 +535,44 @@ workflow:
         mapvalues:
           argnames: df
           argvalues: ${{ workflow.sort_subject_names.return }}
+      # The native map reads the layer's rows from a GeoArrow parquet file. A group
+      # with nothing to draw is skipped on both the gdf and the url side, so
+      # the pair keeps it as a skip and its map shows an empty view.
+      - name: Keep trajectory groups with geometry
+        id: traj_for_map
+        task: maybe_skip_df
+        skipif:
+          conditions:
+            - any_is_empty_df
+            - any_dependency_skipped
+            - all_geometry_are_none
+        partial:
+          skip: false
+        mapvalues:
+          argnames: df
+          argvalues: ${{ workflow.rename_display_columns.return }}
+      - name: Persist trajectories for the map
+        id: persist_traj_for_map
+        task: persist_geoarrow_for_pydeck
+        partial:
+          root_path: ${{ env.ECOSCOPE_WORKFLOWS_RESULTS }}
+          filename: null
+        mapvalues:
+          argnames: gdf
+          argvalues: ${{ workflow.traj_for_map.return }}
+      - name: Combine trajectory gdf and data url
+        id: combine_traj_gdf_and_url
+        task: groupbykey_passthrough_skip
+        skipif:
+          conditions:
+            - never
+        partial:
+          iterables:
+            - ${{ workflow.traj_for_map.return }}
+            - ${{ workflow.persist_traj_for_map.return }}
       - name: Create map layer for each trajectory group
         id: traj_map_layers
-        task: create_polyline_layer
+        task: create_geoarrow_path_layer
         skipif:
           conditions:
             - any_is_empty_df
@@ -527,44 +580,36 @@ workflow:
             - all_geometry_are_none
         partial:
           layer_style:
-            color_column: "subject_colormap"
+            get_color: "subject_colormap"
           legend:
+            title: "Subject"
             label_column: "Subject Name"
             color_column: "subject_colormap"
+          zoom: false
           tooltip_columns: ["Start", "Duration (s)", "Speed (kph)", "Nighttime", "Subject Name", "Subject Sex"]
         mapvalues:
-          argnames: geodataframe
-          argvalues: ${{ workflow.rename_display_columns.return }}
+          argnames: [geodataframe, data_url]
+          argvalues: ${{ workflow.combine_traj_gdf_and_url.return }}
       - name: Draw Ecomaps for each trajectory group
         id: traj_ecomap
-        task: draw_ecomap
+        task: draw_map
         partial:
+          output_type: json
           tile_layers: ${{ workflow.base_map_defs.return }}
-          north_arrow_style:
-            placement: "top-left"
           legend_style:
-            title: "Subject"
             format_title: false
             placement: "bottom-right"
           static: false
           title: null
+          view_state: null
           max_zoom: 20
           widget_id: ${{ workflow.set_traj_map_title.return }}
         mapvalues:
           argnames: geo_layers
           argvalues: ${{ workflow.traj_map_layers.return }}
-      - name: Persist ecomap as Text
-        id: ecomap_html_urls
-        task: persist_text
-        partial:
-          root_path: ${{ env.ECOSCOPE_WORKFLOWS_RESULTS }}
-          filename_suffix: "v2"
-        mapvalues:
-          argnames: text
-          argvalues: ${{ workflow.traj_ecomap.return }}
       - name: Create Map Widgets for Trajectories
         id: traj_map_widgets_single_views
-        task: create_map_widget_single_view
+        task: create_map_v2_widget_single_view
         skipif:
           conditions:
             - never
@@ -572,7 +617,7 @@ workflow:
           title: ${{ workflow.set_traj_map_title.return }}
         map:
           argnames: [view, data]
-          argvalues: ${{ workflow.ecomap_html_urls.return }}
+          argvalues: ${{ workflow.traj_ecomap.return }}
       - name: Merge EcoMap Widget Views
         id: traj_grouped_map_widget
         task: merge_widget_views
